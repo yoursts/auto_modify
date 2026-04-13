@@ -1,0 +1,41 @@
+{
+  "tickets": [
+    {
+      "id": "TKT-001",
+      "project_name": "无锡市滨湖区互联网+政务服务平台",
+      "title": "新增旅游景点",
+      "content": "修改旅游景点维护菜单,添加一个维护字段,旅游景区所属省份,列表界面进行展示",
+      "assignee": "张三",
+      "status": "处理中",
+      "created_at": "2024-01-15",
+      "execution_results": [
+        {
+          "session_id": "ses_27a10e592ffeM0d0GU4Ri7ZB0C",
+          "web_url": "http://127.0.0.1:8880/RDpcd29ya3NwYWNlX2VjbGlwc2VcaXBnc190ZW1wX2dpdA/session/ses_27a10e592ffeM0d0GU4Ri7ZB0C",
+          "mode": "server",
+          "executed_at": "2026-04-13T08:22:12.878Z"
+        }
+      ]
+    },
+    {
+      "id": "TKT-002",
+      "project_name": "演示项目",
+      "title": "修复登录页面样式问题",
+      "content": "登录页面在移动端显示异常，按钮被遮挡。需要适配移动端布局。\n\n问题描述:\n1. 登录框在小屏幕下超出视口\n2. 登录按钮被底部导航栏遮挡\n3. 输入框字体过小",
+      "assignee": "张三",
+      "status": "处理中",
+      "created_at": "2024-01-14",
+      "execution_results": []
+    },
+    {
+      "id": "TKT-003",
+      "project_name": "演示全栈项目",
+      "title": "优化数据库查询性能",
+      "content": "用户列表接口查询速度慢，需要优化。\n\n现状:\n- 查询 1000 条数据耗时 5 秒\n- 没有使用索引\n- 存在 N+1 查询问题\n\n期望:\n- 优化到 500ms 以内\n- 添加必要的索引\n- 使用连接查询替代多次查询",
+      "assignee": "张三",
+      "status": "待处理",
+      "created_at": "2024-01-13",
+      "execution_results": []
+    }
+  ]
+}

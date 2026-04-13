@@ -1,0 +1,11 @@
+{
+  "username": "user1",
+  "display_name": "张三",
+  "local_paths": {
+    "demo-backend": "D:/projects/demo/backend",
+    "demo-frontend": "D:/projects/demo/frontend",
+    "demo-fullstack-main": "D:/projects/demo-fullstack"
+  },
+  "opencode_server": "http://127.0.0.1:8880",
+  "default_mode": "local"
+}
