@@ -38,25 +38,21 @@ def build_prompt(
             docs_section += f"{i}. {text}\n"
 
     prompt = f"""
-调用skill: dev-code-modifier-auto    
-请帮我修改代码实现以下需求：
-
-## 项目信息
-
-- 项目名称：{project_name}
-- 工程名称：{engine_name}
-- 工作目录：{work_directory}
+    调用skill: dev-code-modifier-auto 
+    注意:所有修改内容需要拉取git分支,在分支上修改,禁止直接修改主分支   
+    请帮我修改代码实现以下需求：
+    ## 项目信息
+    - 工程名称：{engine_name}
+    - 工作目录：{work_directory}
 
 ## 需求描述
-
 {ticket_content}
 {docs_section}
-## 要求
 
-1. 根据需求修改代码，保持代码质量和可读性
-2. 遵循项目的编码规范和架构设计
-3. 添加必要的注释说明
-4. 确保修改后的代码可以正常运行
+## 要求
+根据需求修改代码，保持代码质量和可读性
+遵循项目的编码规范和架构设计
+确保修改后的代码可以正常运行
 
 请开始修改代码。
 """
@@ -65,6 +61,7 @@ def build_prompt(
 
 def build_simple_prompt(
     project_name: str,
+    engine_name: str,
     requirement: str,
     work_directory: str
 ) -> str:
@@ -73,21 +70,24 @@ def build_simple_prompt(
 
     Args:
         project_name: 项目名称
+        engine_name: 工程名称
         requirement: 需求描述
         work_directory: 工作目录
 
     Returns:
         组装好的 Prompt
     """
-    prompt = f"""请帮我修改代码实现以下需求：
+    prompt = f"""
+调用skill: dev-code-modifier-auto 
+注意:所有修改内容需要拉取git分支,在分支上修改,禁止直接修改主分支   
+请帮我修改代码实现以下需求：
 
-项目：{project_name}
-工作目录：{work_directory}
+- 工程名称：{engine_name}
+- 工作目录：{work_directory}
 
 需求：
 {requirement}
 
 请根据需求修改代码，遵循项目的编码规范。
 """
-
     return prompt

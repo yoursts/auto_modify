@@ -46,6 +46,7 @@ export default {
 
   // 工单相关
   getTickets: (username) => api.get('/tickets', { params: { user: username } }),
+  getTicket: (ticketId) => api.get(`/tickets/${ticketId}`),
 
   // 执行结果
   getExecutionResults: (ticketId) => api.get(`/tickets/${ticketId}/execution-results`),
@@ -55,13 +56,35 @@ export default {
   // 任务状态查询
   getTaskStatus: (sessionId) => api.get(`/task-status/${sessionId}`),
 
-  // Prompt 构建
-  buildPrompt: (data) => api.post('/build-prompt', data),
+  // 获取完整回复内容
+  getSessionResponse: (sessionId) => api.get(`/session-response/${sessionId}`),
 
-  // 执行任务
-  executeServer: (data) => api.post('/execute-server', data),
-  executeLocal: (data) => api.post('/execute-local', data),
+  // 发送附加消息
+  sendAppendMessage: (sessionId, message) => api.post(`/session/${sessionId}/append`, { message }),
+
+  // Prompt 构建
+  buildPrompt: (data) => api.post('/build-prompt', data, { timeout: 180000 }),
+
+  // 执行任务（统一接口，通过 mode 参数区分 server/local）
+  execute: (data) => api.post('/execute-server', data),
 
   // 健康检查
-  healthCheck: () => api.get('/health')
+  healthCheck: () => api.get('/health'),
+
+  // 任务相关
+  getTasks: (params) => api.get('/tasks', { params }),
+  getTask: (id) => api.get(`/tasks/${id}`),
+  getTaskLogs: (id) => api.get(`/tasks/${id}/logs`),
+  deleteTask: (id) => api.delete(`/tasks/${id}`),
+  
+  // 执行相关
+  executeWithTracking: (data) => api.post('/tasks', data),
+
+  // WIMS 相关
+  getWimsTask: (taskId) => api.get(`/wims/task/${taskId}`),
+  getWimsProject: (projectId) => api.get(`/wims/project/${projectId}`),
+
+  // 工单 Session 管理
+  saveTicketSession: (data) => api.post('/ticket-session', data),
+  getTicketSession: (ticketId) => api.get(`/ticket-session/${ticketId}`)
 }

@@ -10,12 +10,6 @@ import requests
 from typing import Optional, Dict, Any, List, Callable
 from urllib.parse import quote
 
-# 修复 Windows 终端编码问题
-if sys.platform == 'win32':
-    import io
-    sys.stdout = io.TextIOWrapper(sys.stdout.buffer, encoding='utf-8', errors='replace')
-    sys.stderr = io.TextIOWrapper(sys.stderr.buffer, encoding='utf-8', errors='replace')
-
 
 class OpenCodeClient:
     """OpenCode HTTP API 客户端"""
@@ -304,12 +298,20 @@ class OpenCodeClient:
     def get_task_status(self, session_id: str) -> Dict[str, Any]:
         """获取任务状态摘要"""
         session = self.get_session_status(session_id)
-        messages = self.get_session_messages(session_id, 1)
+        messages = self.get_session_messages(session_id, 2)
 
-        is_completed = session.get('summary') is not None
-        last_message = messages[0] if messages else {}
+        last_question = None
+        if len(messages) >= 1:
+            question_message = messages[0]
+            question_parts = question_message.get('parts', [])
+            last_question = next((p.get('text') for p in question_parts if p.get('type') == 'text'), None)
 
-        parts = last_message.get('parts', [])
+        answer_message = messages[1] if len(messages) >= 2 else {}
+        info = answer_message.get('info', {})
+        parts = answer_message.get('parts', [])
+
+        is_completed = info.get('role') == 'assistant' and info.get('finish') == 'stop'
+
         last_text = next((p.get('text') for p in parts if p.get('type') == 'text'), None)
         last_reasoning = next((p.get('text') for p in parts if p.get('type') == 'reasoning'), None)
 
@@ -317,12 +319,41 @@ class OpenCodeClient:
             "session_id": session_id,
             "title": session.get('title'),
             "directory": session.get('directory'),
-            "is_completed": is_completed,
             "summary": session.get('summary'),
+            "is_completed": is_completed,
             "last_message": last_text[:500] if last_text else None,
             "last_reasoning": last_reasoning[:500] if last_reasoning else None,
+            "last_question": last_question[:500] if last_question else None,
+            "role": info.get('role'),
+            "finish": info.get('finish'),
             "updated_time": session.get('time', {}).get('updated')
         }
+
+    def get_latest_response(self, session_id: str) -> Optional[str]:
+        """
+        获取最新的 assistant 回复文本
+
+        Args:
+            session_id: Session ID
+
+        Returns:
+            最新回复文本，如果无回复则返回 None
+        """
+        messages = self.get_session_messages(session_id, 1)
+
+        if not messages:
+            return None
+
+        last_message = messages[0]
+        info = last_message.get('info', {})
+
+        if info.get('role') != 'assistant':
+            return None
+
+        parts = last_message.get('parts', [])
+        text = next((p.get('text') for p in parts if p.get('type') == 'text'), None)
+
+        return text
 
     def get_web_url(self, session_id: str) -> str:
         """获取 Web UI 地址"""

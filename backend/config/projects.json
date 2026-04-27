@@ -1,36 +1,14 @@
 {
   "projects": [
     {
-      "id": "demo-project",
-      "name": "演示项目",
-      "description": "用于演示的示例项目",
-      "engines": [
-        {
-          "id": "demo-backend",
-          "name": "后端服务",
-          "type": "backend",
-          "server_path": "//server/projects/demo/backend",
-          "is_separated": false
-        },
-        {
-          "id": "demo-frontend",
-          "name": "前端应用",
-          "type": "frontend",
-          "server_path": "//server/projects/demo/frontend",
-          "is_separated": true,
-          "parent_id": "demo-backend"
-        }
-      ]
-    },
-    {
-      "id": "无锡市滨湖区互联网+政务服务平台",
-      "name": "无锡市滨湖区互联网+政务服务平台",
-      "description": "无锡市滨湖区互联网+政务服务平台",
+      "id": "无锡市滨湖区互联网+政务服务三期",
+      "name": "无锡市滨湖区互联网+政务服务三期",
+      "description": "无锡市滨湖区互联网+政务服务三期",
       "engines": [
         {
           "id": "ipgs",
           "name": "ipgs",
-          "type": "fullstack",
+          "type": "backend",
           "server_path": "D:\\workspace_eclipse\\ipgs_temp_git",
           "is_separated": false,
           "parent_id": null
@@ -39,7 +17,15 @@
           "id": "imaea",
           "name": "imaea",
           "type": "fullstack",
-          "server_path": "D:\\workspace_eclipse\\imaea",
+          "server_path": "D:\\temp\\imaea_workspace",
+          "is_separated": true,
+          "parent_id": null
+        },
+        {
+          "id": "测试工程",
+          "name": "测试工程",
+          "type": "backend",
+          "server_path": "D:\\temp\\txt",
           "is_separated": false,
           "parent_id": null
         }

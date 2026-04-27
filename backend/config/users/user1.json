@@ -6,6 +6,6 @@
     "demo-frontend": "D:/projects/demo/frontend",
     "demo-fullstack-main": "D:/projects/demo-fullstack"
   },
-  "opencode_server": "http://127.0.0.1:8880",
-  "default_mode": "local"
+  "opencode_server": "http://192.168.1.36:8880",
+  "default_mode": "server"
 }

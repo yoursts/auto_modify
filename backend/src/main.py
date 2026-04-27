@@ -4,7 +4,10 @@ OpenCode 工单自动代码修改系统 - FastAPI 后端
 
 import os
 import sys
+import time
+import requests
 from dotenv import load_dotenv
+import asyncio
 
 # 加载环境变量
 env_path = os.path.join(os.path.dirname(os.path.dirname(__file__)), '.env')
@@ -15,14 +18,17 @@ from typing import Dict, Any, List, Optional
 from fastapi import FastAPI, HTTPException
 from fastapi.middleware.cors import CORSMiddleware
 from pydantic import BaseModel
+from typing import Dict, Any, List, Optional
+from fastapi import Body
 
 # 添加 src 目录到路径
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 
 from config_manager import config_manager
 from opencode_client import OpenCodeClient
-from knowledge_service import search_knowledge_base
-from prompt_builder import build_prompt
+from wims_client import WIMSClient
+from knowledge_service import search_knowledge_base_with_menu_extraction, build_dataset_codes
+from prompt_builder import build_prompt, build_simple_prompt
 
 app = FastAPI(
     title="OpenCode 工单自动代码修改系统",
@@ -55,6 +61,8 @@ class BuildPromptRequest(BaseModel):
     project_name: str
     engine_id: str
     mode: str  # "local" 或 "server"
+    title: Optional[str] = None  # 工单标题
+    content: Optional[str] = None  # 需求内容
 
 
 class ExecutionResult(BaseModel):
@@ -66,10 +74,12 @@ class ExecutionResult(BaseModel):
 
 class ExecuteRequest(BaseModel):
     prompt: str
+    project_name: str
     engine_id: str
     username: Optional[str] = None
     ticket_id: Optional[str] = None
     model: Optional[Dict[str, str]] = None
+    mode: Optional[str] = "server"
 
 
 class ExecuteResponse(BaseModel):
@@ -93,6 +103,19 @@ class ProjectConfig(BaseModel):
     name: str
     description: str = ""
     engines: List[EngineConfig] = []
+
+
+class SaveTicketSessionRequest(BaseModel):
+    ticket_id: str
+    session_id: str
+    web_url: str
+
+
+class TicketSessionResponse(BaseModel):
+    ticket_id: str
+    session_id: Optional[str] = None
+    web_url: Optional[str] = None
+    exists: bool
 
 
 # ==================== 用户相关接口 ====================
@@ -189,6 +212,16 @@ async def get_tickets(user: str):
     return {"tickets": tickets}
 
 
+@app.get("/api/tickets/{ticket_id}")
+async def get_ticket(ticket_id: str):
+    """获取工单详情"""
+    mock_tickets = config_manager.load_mock_tickets()
+    for t in mock_tickets.get("tickets", []):
+        if t.get("id") == ticket_id or t.get("ticket_id") == ticket_id:
+            return t
+    raise HTTPException(status_code=404, detail=f"工单 {ticket_id} 不存在")
+
+
 # ==================== 执行结果接口 ====================
 
 @app.get("/api/tickets/{ticket_id}/execution-results")
@@ -229,6 +262,166 @@ async def get_task_status(session_id: str):
         raise HTTPException(status_code=500, detail=f"查询任务状态失败: {str(e)}")
 
 
+@app.get("/api/session-response/{session_id}")
+async def get_session_response(session_id: str):
+    """获取 Session 的完整回复内容"""
+    client = OpenCodeClient(SERVER_OPENCODE_URL)
+    try:
+        response = client.get_latest_response(session_id)
+        if response is None:
+            return {"response": None, "message": "暂无回复"}
+        return {"response": response}
+    except Exception as e:
+        raise HTTPException(status_code=500, detail=f"获取回复内容失败: {str(e)}")
+
+
+@app.post("/api/session/{session_id}/append")
+async def send_append_message(session_id: str, request: dict = Body(...)):
+    """发送附加消息到已有 Session"""
+    message = request.get('message', '')
+    if not message:
+        raise HTTPException(status_code=400, detail="消息不能为空")
+
+    client = OpenCodeClient(SERVER_OPENCODE_URL)
+    try:
+        client.send_prompt_async(session_id, message)
+        return {"success": True, "message": "附加消息已发送"}
+    except Exception as e:
+        raise HTTPException(status_code=500, detail=f"发送附加消息失败: {str(e)}")
+
+
+# ==================== WIMS 任务接口 ====================
+
+@app.get("/api/wims/task/{task_id}")
+async def get_wims_task(task_id: str):
+    """
+    根据 taskId 获取 WIMS 任务详情
+
+    Args:
+        task_id: WIMS 任务 ID
+
+    Returns:
+        WIMS 任务详细信息
+    """
+    try:
+        client = WIMSClient()
+        result = client.get_task_by_id(task_id)
+        return result
+    except ConnectionError as e:
+        raise HTTPException(status_code=503, detail=str(e))
+    except requests.exceptions.HTTPError as e:
+        raise HTTPException(status_code=e.response.status_code, detail=str(e))
+    except Exception as e:
+        raise HTTPException(status_code=500, detail=f"获取 WIMS 任务失败: {str(e)}")
+
+
+@app.get("/api/wims/project/{project_id}")
+async def get_wims_project(project_id: str):
+    """
+    根据 projectId 获取 WIMS 项目的源代码仓库列表
+
+    Args:
+        project_id: WIMS 项目 ID
+
+    Returns:
+        WIMS 项目的源代码仓库列表（只包含 srcs 字段）
+    """
+    try:
+        client = WIMSClient()
+        result = client.get_project_by_id(project_id)
+        return result
+    except ConnectionError as e:
+        raise HTTPException(status_code=503, detail=str(e))
+    except requests.exceptions.HTTPError as e:
+        raise HTTPException(status_code=e.response.status_code, detail=str(e))
+    except Exception as e:
+        raise HTTPException(status_code=500, detail=f"获取 WIMS 项目失败: {str(e)}")
+
+
+# ==================== 工单 Session 管理 ====================
+
+TICKET_SESSIONS_FILE = os.path.join(os.path.dirname(os.path.dirname(__file__)), "ticket_sessions.json")
+
+
+def load_ticket_sessions() -> Dict[str, Dict[str, str]]:
+    """加载工单sessionID映射"""
+    if not os.path.exists(TICKET_SESSIONS_FILE):
+        return {}
+    try:
+        import json
+        with open(TICKET_SESSIONS_FILE, 'r', encoding='utf-8') as f:
+            return json.load(f)
+    except Exception as e:
+        print(f"加载工单session文件失败: {e}")
+        return {}
+
+
+def save_ticket_sessions(sessions: Dict[str, Dict[str, str]]):
+    """保存工单sessionID映射"""
+    try:
+        import json
+        with open(TICKET_SESSIONS_FILE, 'w', encoding='utf-8') as f:
+            json.dump(sessions, f, ensure_ascii=False, indent=2)
+    except Exception as e:
+        print(f"保存工单session文件失败: {e}")
+        raise HTTPException(status_code=500, detail=f"保存工单session失败: {str(e)}")
+
+
+@app.post("/api/ticket-session")
+async def save_ticket_session(request: SaveTicketSessionRequest):
+    """
+    保存工单ID与sessionID的映射关系
+
+    Args:
+        request: 包含 ticket_id, session_id 和 web_url
+
+    Returns:
+        操作结果
+    """
+    try:
+        sessions = load_ticket_sessions()
+        sessions[request.ticket_id] = {
+            "session_id": request.session_id,
+            "web_url": request.web_url
+        }
+        save_ticket_sessions(sessions)
+        return {"success": True, "message": "保存成功"}
+    except Exception as e:
+        raise HTTPException(status_code=500, detail=f"保存失败: {str(e)}")
+
+
+@app.get("/api/ticket-session/{ticket_id}")
+async def get_ticket_session(ticket_id: str):
+    """
+    根据工单ID查询sessionID
+
+    Args:
+        ticket_id: 工单ID
+
+    Returns:
+        包含 session_id, web_url 和 exists 的响应
+    """
+    try:
+        sessions = load_ticket_sessions()
+        session_data = sessions.get(ticket_id)
+        if session_data and isinstance(session_data, dict):
+            return {
+                "ticket_id": ticket_id,
+                "session_id": session_data.get("session_id"),
+                "web_url": session_data.get("web_url"),
+                "exists": True
+            }
+        else:
+            return {
+                "ticket_id": ticket_id,
+                "session_id": None,
+                "web_url": None,
+                "exists": False
+            }
+    except Exception as e:
+        raise HTTPException(status_code=500, detail=f"查询失败: {str(e)}")
+
+
 # ==================== Prompt 构建 ====================
 
 @app.post("/api/build-prompt")
@@ -242,137 +435,121 @@ async def build_prompt_endpoint(request: BuildPromptRequest):
     3. 组装 Prompt
     """
     # 1. 获取工程信息
-    engine = config_manager.get_engine(request.engine_id)
+    # 先通过项目名称找到项目
+    project = config_manager.get_project_by_name(request.project_name)
+    if not project:
+        raise HTTPException(status_code=404, detail=f"项目数据没有维护: {request.project_name}")
+
+    # 在该项目的 engines 中找到对应的工程
+    engine = None
+    for eng in project.get("engines", []):
+        if eng["id"] == request.engine_id:
+            engine = eng
+            break
+
     if not engine:
-        raise HTTPException(status_code=404, detail=f"工程 {request.engine_id} 不存在")
+        raise HTTPException(status_code=404, detail=f"工程 {request.engine_id} 在项目 {request.project_name} 中不存在")
 
     # 2. 获取工作目录
     work_directory = engine.get("server_path", "")
 
-    # 3. 从 mock 数据获取工单详情（后续对接真实工单系统）
-    ticket = None
-    mock_tickets = config_manager.load_mock_tickets()
-    for t in mock_tickets.get("tickets", []):
-        if t["id"] == request.ticket_id:
-            ticket = t
-            break
+    # 3. 获取工单信息
+    ticket_title = request.title or f"工单 {request.ticket_id}"
+    ticket_content = request.content or ""
 
-    if not ticket:
-        raise HTTPException(status_code=404, detail=f"工单 {request.ticket_id} 不存在")
+    if not ticket_content:
+        raise HTTPException(status_code=400, detail="需求内容不能为空")
 
     # 4. 调用知识库查询相关文档
-    # 使用工单标题+内容作为查询条件
-    query = f"{ticket['title']} {ticket['content'][:200]}"
-    matched_docs = await search_knowledge_base(query)
+    # 使用工单标题+内容作为查询条件，先提取菜单名称
+    query = f"{ticket_content}"
+    menu_name, matched_docs = await search_knowledge_base_with_menu_extraction(query, engine["name"])
 
-    print(f"[build-prompt] 工单: {ticket['title']}, 检索到 {len(matched_docs)} 个文档")
+    print(f"[build-prompt] 工单: {ticket_title}, 提取菜单: {menu_name}, 检索到 {len(matched_docs)} 个文档")
 
     # 5. 组装 Prompt
-    from prompt_builder import build_prompt
-    prompt = build_prompt(
-        project_name=request.project_name,
-        engine_name=engine["name"],
-        ticket_title=ticket["title"],
-        ticket_content=ticket["content"],
-        work_directory=work_directory,
-        matched_docs=matched_docs
-    )
+    if menu_name and matched_docs:
+        # 找到菜单，使用带知识库文档的 Prompt
+        prompt = build_prompt(
+            project_name=request.project_name,
+            engine_name=engine["name"],
+            ticket_title=ticket_title,
+            ticket_content=ticket_content,
+            work_directory=work_directory,
+            matched_docs=matched_docs
+        )
+    else:
+        # 未找到菜单，使用无知识库文档的 Prompt
+        prompt = build_simple_prompt(
+            project_name=request.project_name,
+            engine_name=engine["name"],
+            requirement=ticket_content,
+            work_directory=work_directory
+        )
 
     return {
         "prompt": prompt,
         "engine_name": engine["name"],
         "work_directory": work_directory,
-        "matched_docs_count": len(matched_docs)
+        "matched_docs_count": len(matched_docs),
+        "menu_name": menu_name
     }
 
 
 # ==================== 执行任务 ====================
 
 # 服务器 OpenCode 配置
-SERVER_OPENCODE_URL = os.environ.get("SERVER_OPENCODE_URL", "http://127.0.0.1:8880")
+SERVER_OPENCODE_URL = os.environ.get("SERVER_OPENCODE_URL", "http://192.168.1.36:8880")
+LOCAL_OPENCODE_URL = os.environ.get("LOCAL_OPENCODE_URL", "http://127.0.0.1:8880")
 
 
 @app.post("/api/execute-server", response_model=ExecuteResponse)
 async def execute_server(request: ExecuteRequest):
     """
-    服务器模式执行 - 调用服务器上的 OpenCode
+    统一执行接口 - 根据mode参数调用不同的OpenCode
+    mode: "server" 使用服务器OpenCode，"local" 使用本地OpenCode
     """
-    # 获取工程信息
-    engine = config_manager.get_engine(request.engine_id)
+    mode = request.mode or "server"
+    
+    opencode_server = SERVER_OPENCODE_URL if mode == "server" else LOCAL_OPENCODE_URL
+    
+    print(f"[execute-server] 模式: {mode}, OpenCode URL: {opencode_server}")
+
+    # 先通过项目名称找到项目
+    project = config_manager.get_project_by_name(request.project_name)
+    if not project:
+        raise HTTPException(status_code=404, detail=f"项目数据没有维护: {request.project_name}")
+
+    # 在该项目的 engines 中找到对应的工程
+    engine = None
+    for eng in project.get("engines", []):
+        if eng["id"] == request.engine_id:
+            engine = eng
+            break
+
     if not engine:
-        raise HTTPException(status_code=404, detail=f"工程 {request.engine_id} 不存在")
+        raise HTTPException(status_code=404, detail=f"工程 {request.engine_id} 在项目 {request.project_name} 中不存在")
 
     server_path = engine.get("server_path")
     if not server_path:
         raise HTTPException(status_code=400, detail="工程未配置服务器路径")
 
     try:
-        # 调用服务器 OpenCode
-        client = OpenCodeClient(SERVER_OPENCODE_URL)
+        client = OpenCodeClient(opencode_server)
 
-        # 创建任务
         result = client.create_task(request.prompt, server_path, model=request.model)
 
-        # 更新工单状态为处理中
         config_manager.update_ticket_status(request.ticket_id, "处理中")
 
         return ExecuteResponse(
             success=True,
             session_id=result["session_id"],
             web_url=result["web_url"],
-            message="任务已提交到服务器"
+            message=f"任务已提交到{'服务器' if mode == 'server' else '本地'}"
         )
 
     except Exception as e:
         raise HTTPException(status_code=500, detail=f"执行失败: {str(e)}")
-
-
-@app.post("/api/execute-local", response_model=ExecuteResponse)
-async def execute_local(request: ExecuteRequest):
-    """
-    本地模式执行 - 后端代理调用用户本地 OpenCode
-    """
-    if not request.username:
-        raise HTTPException(status_code=400, detail="本地模式需要提供 username")
-
-    # 获取用户配置
-    user = config_manager.load_user(request.username)
-    if not user:
-        raise HTTPException(status_code=404, detail=f"用户 {request.username} 不存在")
-
-    # 获取本地路径
-    local_path = user.get("local_paths", {}).get(request.engine_id)
-    if not local_path:
-        raise HTTPException(
-            status_code=400,
-            detail=f"用户 {request.username} 未配置工程 {request.engine_id} 的本地路径"
-        )
-
-    # 获取用户的 OpenCode 地址
-    opencode_server = user.get("opencode_server", "http://127.0.0.1:8880")
-
-    try:
-        # 后端直接调用用户的本地 OpenCode
-        client = OpenCodeClient(opencode_server)
-
-        # 创建任务
-        result = client.create_task(request.prompt, local_path, model=request.model)
-
-        # 更新工单状态为处理中
-        config_manager.update_ticket_status(request.ticket_id, "处理中")
-
-        return ExecuteResponse(
-            success=True,
-            session_id=result["session_id"],
-            web_url=result["web_url"],
-            message="任务已发送到本地 OpenCode"
-        )
-
-    except Exception as e:
-        raise HTTPException(
-            status_code=500,
-            detail=f"调用本地 OpenCode 失败: {str(e)}。请确认本地 OpenCode 已启动: {opencode_server}"
-        )
 
 
 # ==================== 健康检查 ====================

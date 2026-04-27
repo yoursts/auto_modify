@@ -25,13 +25,8 @@
                 <el-tag size="small">{{ row.type }}</el-tag>
               </template>
             </el-table-column>
-            <el-table-column prop="server_path" label="服务器路径" show-overflow-tooltip />
-            <el-table-column label="前后端分离" width="100">
-              <template #default="{ row }">
-                <el-tag v-if="row.is_separated" type="warning" size="small">是</el-tag>
-                <span v-else>-</span>
-              </template>
-            </el-table-column>
+            <el-table-column prop="server_path" label="服务器路径" show-overflow-tooltip width="180" />
+            <el-table-column prop="work_dir" label="工作目录" show-overflow-tooltip width="120" />
           </el-table>
 
           <div class="project-actions">
@@ -92,8 +87,8 @@
             <el-form-item label="服务器路径">
               <el-input v-model="engine.server_path" placeholder="如：//server/projects/xxx" />
             </el-form-item>
-            <el-form-item label="前后端分离">
-              <el-switch v-model="engine.is_separated" />
+            <el-form-item label="工作目录">
+              <el-input v-model="engine.work_dir" placeholder="相对于服务器路径的子目录，如：backend" />
             </el-form-item>
           </el-card>
         </div>
@@ -129,7 +124,17 @@ const defaultEngine = {
   name: '',
   type: 'backend',
   server_path: '',
-  is_separated: false
+  is_separated: false,
+  work_dir: '',
+  start_command: '',
+  default_port: 8080,
+  port_range: [8080, 9000],
+  health_check: {
+    enabled: true,
+    path: '/actuator/health',
+    timeout: 60
+  },
+  service_timeout: 3600
 }
 
 const projectForm = ref({
@@ -164,7 +169,14 @@ const showAddDialog = () => {
 
 const editProject = (project) => {
   isEdit.value = true
-  projectForm.value = JSON.parse(JSON.stringify(project))
+  const projectCopy = JSON.parse(JSON.stringify(project))
+  projectCopy.engines = projectCopy.engines.map(engine => {
+    const merged = { ...defaultEngine, ...engine }
+    if (!merged.port_range) merged.port_range = defaultEngine.port_range
+    if (!merged.health_check) merged.health_check = defaultEngine.health_check
+    return merged
+  })
+  projectForm.value = projectCopy
   dialogVisible.value = true
 }
 

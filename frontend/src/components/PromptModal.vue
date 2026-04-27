@@ -20,9 +20,9 @@
           </el-descriptions-item>
           <el-descriptions-item label="模型" :span="3">
             <el-select v-model="selectedModel" placeholder="选择模型" size="small" style="width: 200px">
-              <el-option label="Kimi 2.5 (kimi-for-coding/k2p5)" value="kimi-for-coding/k2p5" />
-              <el-option label="GLM (Zhipu/GLM-4)" value="Zhipu/GLM-4" />
-              <el-option label="Claude (anthropic/claude-3-5-sonnet)" value="anthropic/claude-3-5-sonnet" />
+               <el-option label="Kimi 2.5 (kimi-for-coding/k2p5)" value="kimi-for-coding/k2p5" />
+              <el-option label="MiniMax2.5 (wisoft/MiniMax-M2.5)" value="wisoft/MiniMax-M2.5" />
+              <el-option label="GLM-4.7 (wisoft/GLM-4.7)" value="wisoft/GLM-4.7" />
             </el-select>
           </el-descriptions-item>
         </el-descriptions>
@@ -72,51 +72,65 @@
   </el-dialog>
 </template>
 
-<script setup>
+<script>
 import { ref, computed, watch } from 'vue'
+import { ElMessage } from 'element-plus'
 
-const props = defineProps({
-  visible: Boolean,
-  ticket: Object,
-  engine: Object,
-  mode: String,
-  prompt: String
-})
+export default {
+  name: 'PromptModal',
+  props: {
+    visible: Boolean,
+    ticket: Object,
+    engine: Object,
+    mode: String,
+    prompt: String
+  },
+  emits: ['update:visible', 'execute'],
+  setup(props, { emit }) {
+    const loading = ref(false)
+    const editablePrompt = ref('')
+    const originalPrompt = ref('')
+    const selectedModel = ref('kimi-for-coding/k2p5')
 
-const emit = defineEmits(['update:visible', 'execute'])
+    // 双向绑定 visible
+    const visible = computed({
+      get: () => props.visible,
+      set: (val) => emit('update:visible', val)
+    })
 
-const loading = ref(false)
-const editablePrompt = ref('')
-const originalPrompt = ref('')
-const selectedModel = ref('kimi-for-coding/k2p5')
+    // 监听 prompt 变化
+    watch(() => props.prompt, (newVal) => {
+      editablePrompt.value = newVal
+      originalPrompt.value = newVal
+    }, { immediate: true })
 
-// 双向绑定 visible
-const visible = computed({
-  get: () => props.visible,
-  set: (val) => emit('update:visible', val)
-})
+    // 重置 Prompt
+    const resetPrompt = () => {
+      editablePrompt.value = originalPrompt.value
+    }
 
-// 监听 prompt 变化
-watch(() => props.prompt, (newVal) => {
-  editablePrompt.value = newVal
-  originalPrompt.value = newVal
-}, { immediate: true })
+    // 执行
+    const handleExecute = () => {
+      if (!editablePrompt.value.trim()) {
+        ElMessage.warning('Prompt 不能为空')
+        return
+      }
+      emit('execute', {
+        prompt: editablePrompt.value,
+        model: selectedModel.value
+      })
+    }
 
-// 重置 Prompt
-const resetPrompt = () => {
-  editablePrompt.value = originalPrompt.value
-}
-
-// 执行
-const handleExecute = () => {
-  if (!editablePrompt.value.trim()) {
-    ElMessage.warning('Prompt 不能为空')
-    return
+    return {
+      visible,
+      loading,
+      editablePrompt,
+      originalPrompt,
+      selectedModel,
+      resetPrompt,
+      handleExecute
+    }
   }
-  emit('execute', {
-    prompt: editablePrompt.value,
-    model: selectedModel.value
-  })
 }
 </script>
 

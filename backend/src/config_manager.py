@@ -184,13 +184,42 @@ class ConfigManager:
                 return True
         return False
 
+    def update_ticket_opencode_status(self, ticket_id: str, opencode_status: Dict[str, Any]) -> bool:
+        """
+        更新工单的 OpenCode 状态
+
+        Args:
+            ticket_id: 工单ID
+            opencode_status: OpenCode 状态字典
+                {
+                    'status': 'running' | 'success' | 'failed',
+                    'progress': 0-100,
+                    'result': '...',
+                    'error': '...',
+                    'updated_at': '...'
+                }
+        """
+        data = self.load_mock_tickets()
+        for ticket in data.get("tickets", []):
+            if ticket["id"] == ticket_id:
+                ticket["opencode_status"] = opencode_status
+                self.save_mock_tickets(data)
+                return True
+        return False
+
     def get_tickets_by_user(self, username: str) -> List[Dict[str, Any]]:
         """获取用户的工单列表（目前从 mock 数据筛选）"""
         data = self.load_mock_tickets()
         tickets = data.get("tickets", [])
         user = self.load_user(username)
         display_name = user.get("display_name", username) if user else username
-        return [t for t in tickets if t.get("assignee") == display_name]
+        # 既匹配用户名，也匹配显示名
+        returnable = []
+        for t in tickets:
+            assignee = t.get("assignee", "")
+            if assignee == username or assignee == display_name:
+                returnable.append(t)
+        return returnable
 
     # ==================== 执行结果 ====================
 
