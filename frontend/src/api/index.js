@@ -54,7 +54,7 @@ export default {
   updateExecutionResult: (ticketId, sessionId, updates) => api.put(`/tickets/${ticketId}/execution-results/${sessionId}`, updates),
 
   // 任务状态查询
-  getTaskStatus: (sessionId) => api.get(`/task-status/${sessionId}`),
+  getTaskStatus: (sessionId, mode = 'server') => api.get(`/task-status/${sessionId}?mode=${mode}`),
 
   // 获取完整回复内容
   getSessionResponse: (sessionId) => api.get(`/session-response/${sessionId}`),

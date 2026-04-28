@@ -109,12 +109,14 @@ class SaveTicketSessionRequest(BaseModel):
     ticket_id: str
     session_id: str
     web_url: str
+    mode: str  # 'server' 或 'local'
 
 
 class TicketSessionResponse(BaseModel):
     ticket_id: str
     session_id: Optional[str] = None
     web_url: Optional[str] = None
+    mode: Optional[str] = None  # 'server' 或 'local'
     exists: bool
 
 
@@ -252,9 +254,23 @@ async def update_execution_result(ticket_id: str, session_id: str, updates: dict
 # ==================== 任务状态查询 ====================
 
 @app.get("/api/task-status/{session_id}")
-async def get_task_status(session_id: str):
-    """查询任务状态"""
-    client = OpenCodeClient(SERVER_OPENCODE_URL)
+async def get_task_status(session_id: str, mode: str = 'server'):
+    """查询任务状态
+    
+    Args:
+        session_id: Session ID
+        mode: 执行模式，'server' 或 'local'
+    """
+    # 根据模式选择不同的 OpenCode URL
+    if mode == 'local':
+        # 本地模式：从请求头获取用户的 OpenCode URL
+        # 这里需要从用户配置中获取，暂时使用默认值
+        # TODO: 从用户配置中获取用户的 OpenCode URL
+        opencode_url = "http://127.0.0.1:8880"
+    else:
+        opencode_url = SERVER_OPENCODE_URL
+    
+    client = OpenCodeClient(opencode_url)
     try:
         status = client.get_task_status(session_id)
         return status
@@ -373,7 +389,7 @@ async def save_ticket_session(request: SaveTicketSessionRequest):
     保存工单ID与sessionID的映射关系
 
     Args:
-        request: 包含 ticket_id, session_id 和 web_url
+        request: 包含 ticket_id, session_id, web_url 和 mode
 
     Returns:
         操作结果
@@ -382,7 +398,8 @@ async def save_ticket_session(request: SaveTicketSessionRequest):
         sessions = load_ticket_sessions()
         sessions[request.ticket_id] = {
             "session_id": request.session_id,
-            "web_url": request.web_url
+            "web_url": request.web_url,
+            "mode": request.mode
         }
         save_ticket_sessions(sessions)
         return {"success": True, "message": "保存成功"}
@@ -399,7 +416,7 @@ async def get_ticket_session(ticket_id: str):
         ticket_id: 工单ID
 
     Returns:
-        包含 session_id, web_url 和 exists 的响应
+        包含 session_id, web_url, mode 和 exists 的响应
     """
     try:
         sessions = load_ticket_sessions()
@@ -409,6 +426,7 @@ async def get_ticket_session(ticket_id: str):
                 "ticket_id": ticket_id,
                 "session_id": session_data.get("session_id"),
                 "web_url": session_data.get("web_url"),
+                "mode": session_data.get("mode"),
                 "exists": True
             }
         else:
@@ -416,6 +434,7 @@ async def get_ticket_session(ticket_id: str):
                 "ticket_id": ticket_id,
                 "session_id": None,
                 "web_url": None,
+                "mode": None,
                 "exists": False
             }
     except Exception as e:
@@ -448,7 +467,7 @@ async def build_prompt_endpoint(request: BuildPromptRequest):
             break
 
     if not engine:
-        raise HTTPException(status_code=404, detail=f"工程 {request.engine_id} 在项目 {request.project_name} 中不存在")
+        raise HTTPException(status_code=404, detail=f"工程 {request.engine_id} 在项目 {request.project_name} 中没有维护工程地址")
 
     # 2. 获取工作目录
     work_directory = engine.get("server_path", "")
@@ -528,7 +547,7 @@ async def execute_server(request: ExecuteRequest):
             break
 
     if not engine:
-        raise HTTPException(status_code=404, detail=f"工程 {request.engine_id} 在项目 {request.project_name} 中不存在")
+        raise HTTPException(status_code=404, detail=f"工程 {request.engine_id} 在项目 {request.project_name} 中没有维护工程地址")
 
     server_path = engine.get("server_path")
     if not server_path:

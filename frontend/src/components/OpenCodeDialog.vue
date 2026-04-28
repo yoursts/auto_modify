@@ -324,17 +324,13 @@ const queryStatus = async () => {
   querying.value = true
 
   try {
-    const data = await api.getTaskStatus(sessionId.value)
+    const data = await api.getTaskStatus(sessionId.value, formData.mode)
     taskStatus.value = data
 
     if (data.is_completed) {
-      try {
-        const responseData = await api.getSessionResponse(sessionId.value)
-        if (responseData.response) {
-          taskStatus.value.full_response = responseData.response
-        }
-      } catch (e) {
-        console.error('获取完整回复失败:', e)
+      // 直接使用 task-status 返回的 last_message 作为完整回复
+      if (data.last_message) {
+        taskStatus.value.full_response = data.last_message
       }
       ElMessage.success('任务已完成')
     }

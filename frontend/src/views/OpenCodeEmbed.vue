@@ -157,7 +157,7 @@
 </template>
 
 <script setup>
-import { ref, reactive, onMounted } from 'vue'
+import { ref, reactive, onMounted, onUnmounted } from 'vue'
 import { useRoute } from 'vue-router'
 import { ElMessage } from 'element-plus'
 import { RefreshLeft, Check, Search, Promotion, Link } from '@element-plus/icons-vue'
@@ -183,6 +183,10 @@ const webUrl = ref('')
 const taskStatus = ref(null)
 const appendMessage = ref('')
 const originalPrompt = ref('')
+
+// 任务状态跟踪
+const taskCompleted = ref(false)
+let statusCheckInterval = null
 
 const formData = reactive({
   engine_id: '',
@@ -235,6 +239,10 @@ const parseUrlParams = async () => {
         if (sessionResponse.exists && sessionResponse.session_id) {
           sessionId.value = sessionResponse.session_id
           webUrl.value = sessionResponse.web_url || ''
+          // 保存mode，用于后续查询状态
+          if (sessionResponse.mode) {
+            formData.mode = sessionResponse.mode
+          }
         }
       } catch (e) {
         console.error('查询工单session失败:', e)
@@ -398,18 +406,23 @@ const handleExecuteOpenCode = async () => {
     webUrl.value = result.web_url
 
     taskStatus.value = null
+    taskCompleted.value = false
 
     try {
       await api.saveTicketSession({
         ticket_id: ticketInfo.value.id || ticketInfo.value.ticket_id,
         session_id: result.session_id,
-        web_url: result.web_url
+        web_url: result.web_url,
+        mode: formData.mode
       })
     } catch (e) {
       console.error('保存工单session失败:', e)
     }
 
     ElMessage.success('任务已提交')
+
+    // 启动定时查询任务状态（每30秒查询一次）
+    startAutoStatusCheck()
 
     window.parent.postMessage({
       type: 'opencode-executed',
@@ -426,13 +439,144 @@ const handleExecuteOpenCode = async () => {
   }
 }
 
-const queryStatus = async () => {
+// 请求浏览器通知权限
+const requestNotificationPermission = async () => {
+  if ('Notification' in window) {
+    const permission = await Notification.requestPermission()
+    return permission === 'granted'
+  }
+  return false
+}
+
+// 标签页标题闪烁
+const blinkTitle = (duration = 10000) => {
+  const originalTitle = document.title
+  let isBlinking = true
+  let count = 0
+  const maxCount = 20 // 闪烁10秒，每0.5秒一次
+  
+  const interval = setInterval(() => {
+    if (isBlinking) {
+      document.title = '🔔 任务完成!'
+    } else {
+      document.title = originalTitle
+    }
+    isBlinking = !isBlinking
+    count++
+    
+    if (count >= maxCount) {
+      clearInterval(interval)
+      document.title = originalTitle
+    }
+  }, 500)
+  
+  // 点击页面时停止闪烁
+  const stopBlinking = () => {
+    clearInterval(interval)
+    document.title = originalTitle
+    document.removeEventListener('click', stopBlinking)
+  }
+  document.addEventListener('click', stopBlinking)
+}
+
+// 震动提醒
+const vibrate = () => {
+  if ('vibrate' in navigator) {
+    // 震动模式：短震动3次
+    navigator.vibrate([100, 50, 100, 50, 100])
+  }
+}
+
+// 音频提醒
+const playNotificationSound = () => {
+  try {
+    const audioContext = new (window.AudioContext || window.webkitAudioContext)()
+    const oscillator = audioContext.createOscillator()
+    const gainNode = audioContext.createGain()
+    
+    oscillator.connect(gainNode)
+    gainNode.connect(audioContext.destination)
+    
+    oscillator.frequency.value = 800
+    oscillator.type = 'sine'
+    gainNode.gain.value = 0.3
+    
+    oscillator.start()
+    gainNode.gain.exponentialRampToValueAtTime(0.01, audioContext.currentTime + 0.5)
+    oscillator.stop(audioContext.currentTime + 0.5)
+  } catch (e) {
+    console.warn('播放提示音失败:', e)
+  }
+}
+
+// 发送完整提醒（用于自动查询发现任务完成时）
+const showCompleteNotification = (ticketId) => {
+  // 标签页闪烁
+  blinkTitle()
+  
+  // 震动提醒
+  vibrate()
+  
+  // 音频提醒
+  playNotificationSound()
+  
+  // 页面内弹窗提醒
+  ElMessage({
+    message: `工单 ${ticketId} 的代码修改任务已完成！`,
+    type: 'success',
+    duration: 3000, // 3秒后自动关闭
+    showClose: true
+  })
+}
+
+// 启动定时查询任务状态
+const startAutoStatusCheck = () => {
+  // 如果已有定时任务，先停止
+  stopAutoStatusCheck()
+  
+  // 每30秒查询一次任务状态
+  statusCheckInterval = setInterval(async () => {
+    if (sessionId.value && !taskCompleted.value) {
+      const data = await api.getTaskStatus(sessionId.value, formData.mode)
+      taskStatus.value = data
+      
+      if (data.last_question) {
+        formData.prompt = data.last_question
+        originalPrompt.value = data.last_question
+      }
+      
+      if (data.is_completed) {
+        taskCompleted.value = true
+        stopAutoStatusCheck()
+        
+        // 直接使用 task-status 返回的 last_message 作为完整回复
+        if (data.last_message) {
+          taskStatus.value.full_response = data.last_message
+        }
+        
+        // 触发完整提醒
+        const ticketId = ticketInfo.value.id || ticketInfo.value.ticket_id
+        showCompleteNotification(ticketId)
+      }
+    }
+  }, 30000) // 30秒
+}
+
+// 停止定时查询任务状态
+const stopAutoStatusCheck = () => {
+  if (statusCheckInterval) {
+    clearInterval(statusCheckInterval)
+    statusCheckInterval = null
+  }
+}
+
+const queryStatus = async (isAutoQuery = false) => {
   if (!sessionId.value) return
 
   querying.value = true
 
   try {
-    const data = await api.getTaskStatus(sessionId.value)
+    const data = await api.getTaskStatus(sessionId.value, formData.mode)
     taskStatus.value = data
 
     if (data.last_question) {
@@ -441,15 +585,19 @@ const queryStatus = async () => {
     }
 
     if (data.is_completed) {
-      try {
-        const responseData = await api.getSessionResponse(sessionId.value)
-        if (responseData.response) {
-          taskStatus.value.full_response = responseData.response
-        }
-      } catch (e) {
-        console.error('获取完整回复失败:', e)
+      // 直接使用 task-status 返回的 last_message 作为完整回复
+      if (data.last_message) {
+        taskStatus.value.full_response = data.last_message
       }
-      ElMessage.success('任务已完成')
+      
+      // 手动查询：只显示普通提示
+      if (!isAutoQuery) {
+        ElMessage.success('任务已完成')
+      } else {
+        // 自动查询：触发完整提醒
+        const ticketId = ticketInfo.value.id || ticketInfo.value.ticket_id
+        showCompleteNotification(ticketId)
+      }
     }
   } catch (error) {
     ElMessage.error('查询状态失败: ' + extractErrorMessage(error, '未知错误'))
@@ -480,7 +628,14 @@ const sendAppendMessage = async () => {
 }
 
 onMounted(async () => {
+  // 在页面加载时就请求通知权限
+  await requestNotificationPermission()
   await parseUrlParams()
+})
+
+// 页面卸载时清理
+onUnmounted(() => {
+  stopAutoStatusCheck()
 })
 </script>
 

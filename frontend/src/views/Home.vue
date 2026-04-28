@@ -403,9 +403,39 @@ const selectedEngines = reactive({})
 // 执行结果（从后端 API 加载）
 const executionResults = reactive({})
 
+// 请求浏览器通知权限
+const requestNotificationPermission = async () => {
+  if ('Notification' in window) {
+    const permission = await Notification.requestPermission()
+    return permission === 'granted'
+  }
+  return false
+}
+
+// 发送浏览器通知
+const sendNotification = (title, body) => {
+  if ('Notification' in window && Notification.permission === 'granted') {
+    new Notification(title, {
+      body: body,
+      icon: '/favicon.ico',
+      badge: '/favicon.ico'
+    })
+  }
+}
+
 const loadExecutionResults = async (ticketId) => {
+  // 检查缓存是否有效
+  if (isCacheValid(ticketId)) {
+    const cachedData = getExecutionResultsFromCache(ticketId)
+    if (cachedData) {
+      return cachedData.execution_results || []
+    }
+  }
+
   try {
     const data = await api.getExecutionResults(ticketId)
+    // 缓存执行结果
+    cacheExecutionResults(ticketId, data)
     return data.execution_results || []
   } catch (error) {
     console.error('加载执行结果失败:', error)
@@ -456,7 +486,7 @@ const checkTaskStatus = async (ticketId) => {
   currentTaskStatus.value = null
 
   try {
-    const data = await api.getTaskStatus(result.session_id)
+    const data = await api.getTaskStatus(result.session_id, result.mode)
     currentTaskStatus.value = data
   } catch (error) {
     ElMessage.error('查询任务状态失败: ' + extractErrorMessage(error, '未知错误'))
@@ -516,7 +546,10 @@ const loadUsers = async () => {
     users.value = data.users || []
     if (users.value.length > 0 && !currentUser.value) {
       currentUser.value = users.value[0].username
-      await loadTickets()
+      // 只有在非embed页面时才自动加载工单列表
+      if (route.path !== '/embed') {
+        await loadTickets()
+      }
     }
   } catch (error) {
     ElMessage.error('加载用户列表失败: ' + extractErrorMessage(error, '未知错误'))
@@ -599,13 +632,38 @@ const loadTickets = async () => {
   }
 }
 
-// 自动刷新工单列表（每 5 分钟）
+// 自动刷新工单列表（每 30 分钟）
 const startAutoRefresh = () => {
   setInterval(() => {
     if (currentUser.value && !loading.value) {
       loadTickets()
     }
-  }, 300000) // 5 分钟
+  }, 1800000) // 30 分钟
+}
+
+// 执行结果缓存
+const executionResultsCache = reactive({})
+
+// 检查缓存是否有效（10分钟内）
+const isCacheValid = (ticketId) => {
+  const cache = executionResultsCache[ticketId]
+  if (!cache) return false
+  const cacheTime = new Date(cache.timestamp)
+  const now = new Date()
+  return (now - cacheTime) < 600000 // 10分钟
+}
+
+// 从缓存获取执行结果
+const getExecutionResultsFromCache = (ticketId) => {
+  return executionResultsCache[ticketId]?.data
+}
+
+// 缓存执行结果
+const cacheExecutionResults = (ticketId, data) => {
+  executionResultsCache[ticketId] = {
+    data: data,
+    timestamp: new Date().toISOString()
+  }
 }
 
 // 用户切换
@@ -742,7 +800,7 @@ const queryTaskStatus = async (ticketId) => {
   queryingStatus.value[ticketId] = true
 
   try {
-    const data = await api.getTaskStatus(result.session_id)
+    const data = await api.getTaskStatus(result.session_id, result.mode)
     
     console.log('[queryTaskStatus] 返回数据:', data)
     
@@ -766,6 +824,10 @@ const queryTaskStatus = async (ticketId) => {
       }
       
       ElMessage.success('任务已完成')
+      
+      // 发送浏览器通知
+      await requestNotificationPermission()
+      sendNotification('OpenCode 任务完成', `工单 ${ticketId} 的代码修改任务已完成`)
     } else {
       taskStatus.value[ticketId] = data
     }
@@ -886,7 +948,9 @@ const testEmbedPage = () => {
 }
 
 // 初始化
-onMounted(() => {
+onMounted(async () => {
+  // 在页面加载时就请求通知权限
+  await requestNotificationPermission()
   loadUsers()
   loadProjects()
   startAutoRefresh()

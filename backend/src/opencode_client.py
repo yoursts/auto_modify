@@ -67,8 +67,11 @@ class OpenCodeClient:
         """获取 Session 状态"""
         return self._request('GET', f'/session/{session_id}')
 
-    def get_session_messages(self, session_id: str, limit: int = 10) -> List[Dict]:
+    def get_session_messages(self, session_id: str, limit: int ) -> List[Dict]:
         """获取消息列表"""
+        if limit is None or limit == 0:
+             return self._request('GET', f'/session/{session_id}/message')
+        
         return self._request('GET', f'/session/{session_id}/message?limit={limit}')
 
     def get_session_diff(self, session_id: str) -> Dict[str, Any]:
@@ -298,22 +301,28 @@ class OpenCodeClient:
     def get_task_status(self, session_id: str) -> Dict[str, Any]:
         """获取任务状态摘要"""
         session = self.get_session_status(session_id)
-        messages = self.get_session_messages(session_id, 2)
+        # 获取所有消息，不限制条数
+        messages = self.get_session_messages(session_id,0)
 
-        last_question = None
-        if len(messages) >= 1:
-            question_message = messages[0]
-            question_parts = question_message.get('parts', [])
-            last_question = next((p.get('text') for p in question_parts if p.get('type') == 'text'), None)
-
-        answer_message = messages[1] if len(messages) >= 2 else {}
-        info = answer_message.get('info', {})
-        parts = answer_message.get('parts', [])
+        # 获取最后一条消息（通常是 assistant 的回复）
+        last_message = messages[-1] if messages else {}
+        info = last_message.get('info', {})
+        parts = last_message.get('parts', [])
 
         is_completed = info.get('role') == 'assistant' and info.get('finish') == 'stop'
 
         last_text = next((p.get('text') for p in parts if p.get('type') == 'text'), None)
         last_reasoning = next((p.get('text') for p in parts if p.get('type') == 'reasoning'), None)
+
+        # 循环查找最后一条 role='user' 的消息作为 last_question
+        last_question = None
+        for message in messages:
+            message_info = message.get('info', {})
+            if message_info.get('role') == 'user':
+                message_parts = message.get('parts', [])
+                question_text = next((p.get('text') for p in message_parts if p.get('type') == 'text'), None)
+                if question_text:
+                    last_question = question_text
 
         return {
             "session_id": session_id,
@@ -321,9 +330,9 @@ class OpenCodeClient:
             "directory": session.get('directory'),
             "summary": session.get('summary'),
             "is_completed": is_completed,
-            "last_message": last_text[:500] if last_text else None,
-            "last_reasoning": last_reasoning[:500] if last_reasoning else None,
-            "last_question": last_question[:500] if last_question else None,
+            "last_message": last_text if last_text else None,
+            "last_reasoning": last_reasoning if last_reasoning else None,
+            "last_question": last_question if last_question else None,
             "role": info.get('role'),
             "finish": info.get('finish'),
             "updated_time": session.get('time', {}).get('updated')
