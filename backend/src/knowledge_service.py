@@ -23,8 +23,8 @@ LLM_MODEL = os.environ.get("LLM_MODEL", "gpt-4")
 
 # 固定参数
 FIXED_SEARCH_MODE = "hybrid_search"
-FIXED_SIMILARITY_THRESHOLD = 0.0
-FIXED_TOP_K = 3
+FIXED_SIMILARITY_THRESHOLD = 0.98
+FIXED_TOP_K = 2
 
 
 def build_dataset_codes(engine_name: str) -> List[str]:
@@ -71,7 +71,7 @@ async def search_knowledge_base(query: str, engine_name: str = "") -> List[Dict[
                     "top_k": FIXED_TOP_K,
                     "datasetCodes": dataset_codes
                 },
-                timeout=20.0  # 缩短超时时间，避免长时间等待
+                timeout=60.0  # 缩短超时时间，避免长时间等待
             )
 
         print(f"[知识库响应] 状态码: {response.status_code}")
@@ -118,28 +118,18 @@ def extract_menu_from_query(query: str) -> Optional[str]:
     """
     import re
 
-    # patterns = [
-    #     r'菜单:(.+?),',
-    #     r'菜单(.+?),',
-    #     r'(.+?)菜单,'
-    # ]
+    patterns = [
+        r'菜单:(.+?),',
+        r'菜单([^,]+),',
+        r'(.+?)菜单,'
+    ]
 
-    # for pattern in patterns:
-    #     match = re.search(pattern, query)
-    #     if match:
-    #         menu_name = match.group(1).strip()
-    #         if menu_name:
-    #             return menu_name
-    pattern = r'(?:菜单:|菜单)?([^,]+?)(?:菜单)?,'
-    match = re.search(pattern, query)
-    
-    if match:
-        menu_name = match.group(1).strip()
-        # 过滤空值和无效内容
-        if menu_name and len(menu_name) > 1:
-            return menu_name
-    return None
-
+    for pattern in patterns:
+        match = re.search(pattern, query)
+        if match:
+            menu_name = match.group(1).strip()
+            if menu_name:
+                return menu_name
     return None
 
 
@@ -229,7 +219,7 @@ async def search_knowledge_base_with_menu_extraction(query: str, engine_name: st
         - 菜单名称：找到的菜单名称，未找到则为 None
         - 文档列表：知识库检索结果，未找到菜单时为空列表
     """
-    print(f"[菜单提取] 开始分析需求...")
+    print(f"[菜单提取] 开始分析需求...{query}")
 
     menu_name = extract_menu_from_query(query)
     if menu_name:

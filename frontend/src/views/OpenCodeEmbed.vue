@@ -25,7 +25,7 @@
       </div>
 
       <!-- 模块1: 初始 Prompt -->
-      <div class="module-section">
+      <div class="module-section" v-loading="generating" element-loading-text="正在生成 Prompt...">
         <div class="module-header">
           <span class="module-title">1. 初始 Prompt</span>
           <el-tag v-if="sessionId" type="info" size="small">
@@ -35,7 +35,7 @@
 
         <el-form :model="formData" label-width="80px" size="small">
           <el-form-item label="执行工程">
-            <el-select v-model="formData.engine_id" placeholder="选择工程" style="width: 100%" :disabled="!!sessionId">
+            <el-select v-model="formData.engine_id" placeholder="选择工程" style="width: 100%" :disabled="!!sessionId || generating">
               <el-option
                 v-for="engine in engines"
                 :key="engine.id"
@@ -45,13 +45,13 @@
             </el-select>
           </el-form-item>
           <el-form-item label="执行模式">
-            <el-radio-group v-model="formData.mode" :disabled="!!sessionId">
+            <el-radio-group v-model="formData.mode" :disabled="!!sessionId || generating">
               <el-radio label="server">服务器模式</el-radio>
               <el-radio label="local">本地模式</el-radio>
             </el-radio-group>
           </el-form-item>
           <el-form-item label="模型">
-            <el-select v-model="formData.model" placeholder="选择模型" style="width: 100%" :disabled="!!sessionId">
+            <el-select v-model="formData.model" placeholder="选择模型" style="width: 100%" :disabled="!!sessionId || generating">
                <el-option label="Kimi 2.5 (kimi-for-coding/k2p5)" value="kimi-for-coding/k2p5" />
               <el-option label="MiniMax2.5 (wisoft/MiniMax-M2.5)" value="wisoft/MiniMax-M2.5" />
               <el-option label="GLM-4.7 (wisoft/GLM-4.7)" value="wisoft/GLM-4.7" />
@@ -62,7 +62,7 @@
         <div class="prompt-editor">
           <div class="section-header">
             <span class="label">Prompt（可编辑）:</span>
-            <el-button type="primary" link size="small" @click="resetPrompt" :disabled="!!sessionId">
+            <el-button type="primary" link size="small" @click="resetPrompt" :disabled="!!sessionId || generating">
               <el-icon><RefreshLeft /></el-icon>
               重置
             </el-button>
@@ -73,7 +73,7 @@
             :rows="8"
             placeholder="请输入 Prompt..."
             resize="vertical"
-            :disabled="!!sessionId"
+            :disabled="!!sessionId || generating"
           />
         </div>
 
@@ -93,11 +93,11 @@
 
         <!-- 执行按钮 -->
         <div class="execute-actions">
-          <el-button @click="handleGeneratePrompt" :loading="generating" :disabled="!!sessionId">
+          <el-button @click="handleGeneratePrompt" :loading="generating" :disabled="!!sessionId || generating">
             <el-icon><RefreshLeft /></el-icon>
             生成 Prompt
           </el-button>
-          <el-button type="primary" @click="handleExecuteOpenCode" :loading="executing" :disabled="!formData.prompt?.trim() || !!sessionId">
+          <el-button type="primary" @click="handleExecuteOpenCode" :loading="executing" :disabled="!formData.prompt?.trim() || !!sessionId || generating">
             <el-icon><Check /></el-icon>
             调用 OpenCode
           </el-button>
@@ -239,9 +239,14 @@ const parseUrlParams = async () => {
         if (sessionResponse.exists && sessionResponse.session_id) {
           sessionId.value = sessionResponse.session_id
           webUrl.value = sessionResponse.web_url || ''
-          // 保存mode，用于后续查询状态
           if (sessionResponse.mode) {
             formData.mode = sessionResponse.mode
+          }
+          if (sessionResponse.engine_id) {
+            formData.engine_id = sessionResponse.engine_id
+          }
+          if (sessionResponse.model) {
+            formData.model = sessionResponse.model
           }
         }
       } catch (e) {
@@ -273,6 +278,15 @@ const loadTaskInfo = async (taskId) => {
         if (sessionResponse.exists && sessionResponse.session_id) {
           sessionId.value = sessionResponse.session_id
           webUrl.value = sessionResponse.web_url || ''
+          if (sessionResponse.mode) {
+            formData.mode = sessionResponse.mode
+          }
+          if (sessionResponse.engine_id) {
+            formData.engine_id = sessionResponse.engine_id
+          }
+          if (sessionResponse.model) {
+            formData.model = sessionResponse.model
+          }
         }
       } catch (e) {
         console.error('查询工单session失败:', e)
@@ -413,7 +427,9 @@ const handleExecuteOpenCode = async () => {
         ticket_id: ticketInfo.value.id || ticketInfo.value.ticket_id,
         session_id: result.session_id,
         web_url: result.web_url,
-        mode: formData.mode
+        mode: formData.mode,
+        engine_id: formData.engine_id,
+        model: formData.model
       })
     } catch (e) {
       console.error('保存工单session失败:', e)
@@ -612,7 +628,7 @@ const sendAppendMessage = async () => {
   sendingAppend.value = true
 
   try {
-    await api.sendAppendMessage(sessionId.value, appendMessage.value)
+    await api.sendAppendMessage(sessionId.value, appendMessage.value, formData.mode)
     appendMessage.value = ''
 
     ElMessage.success('附加消息已发送，请稍候查询状态')

@@ -60,7 +60,7 @@ export default {
   getSessionResponse: (sessionId) => api.get(`/session-response/${sessionId}`),
 
   // 发送附加消息
-  sendAppendMessage: (sessionId, message) => api.post(`/session/${sessionId}/append`, { message }),
+  sendAppendMessage: (sessionId, message, mode = 'server') => api.post(`/session/${sessionId}/append`, { message, mode }),
 
   // Prompt 构建
   buildPrompt: (data) => api.post('/build-prompt', data, { timeout: 180000 }),

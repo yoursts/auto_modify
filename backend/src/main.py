@@ -110,6 +110,8 @@ class SaveTicketSessionRequest(BaseModel):
     session_id: str
     web_url: str
     mode: str  # 'server' 或 'local'
+    engine_id: Optional[str] = None
+    model: Optional[str] = None
 
 
 class TicketSessionResponse(BaseModel):
@@ -117,6 +119,8 @@ class TicketSessionResponse(BaseModel):
     session_id: Optional[str] = None
     web_url: Optional[str] = None
     mode: Optional[str] = None  # 'server' 或 'local'
+    engine_id: Optional[str] = None
+    model: Optional[str] = None
     exists: bool
 
 
@@ -295,10 +299,12 @@ async def get_session_response(session_id: str):
 async def send_append_message(session_id: str, request: dict = Body(...)):
     """发送附加消息到已有 Session"""
     message = request.get('message', '')
+    mode = request.get('mode', 'server')
     if not message:
         raise HTTPException(status_code=400, detail="消息不能为空")
 
-    client = OpenCodeClient(SERVER_OPENCODE_URL)
+    opencode_server = SERVER_OPENCODE_URL if mode == "server" else LOCAL_OPENCODE_URL
+    client = OpenCodeClient(opencode_server)
     try:
         client.send_prompt_async(session_id, message)
         return {"success": True, "message": "附加消息已发送"}
@@ -389,7 +395,7 @@ async def save_ticket_session(request: SaveTicketSessionRequest):
     保存工单ID与sessionID的映射关系
 
     Args:
-        request: 包含 ticket_id, session_id, web_url 和 mode
+        request: 包含 ticket_id, session_id, web_url, mode, engine_id 和 model
 
     Returns:
         操作结果
@@ -399,7 +405,9 @@ async def save_ticket_session(request: SaveTicketSessionRequest):
         sessions[request.ticket_id] = {
             "session_id": request.session_id,
             "web_url": request.web_url,
-            "mode": request.mode
+            "mode": request.mode,
+            "engine_id": request.engine_id,
+            "model": request.model
         }
         save_ticket_sessions(sessions)
         return {"success": True, "message": "保存成功"}
@@ -416,7 +424,7 @@ async def get_ticket_session(ticket_id: str):
         ticket_id: 工单ID
 
     Returns:
-        包含 session_id, web_url, mode 和 exists 的响应
+        包含 session_id, web_url, mode, engine_id, model 和 exists 的响应
     """
     try:
         sessions = load_ticket_sessions()
@@ -427,6 +435,8 @@ async def get_ticket_session(ticket_id: str):
                 "session_id": session_data.get("session_id"),
                 "web_url": session_data.get("web_url"),
                 "mode": session_data.get("mode"),
+                "engine_id": session_data.get("engine_id"),
+                "model": session_data.get("model"),
                 "exists": True
             }
         else:
@@ -435,6 +445,8 @@ async def get_ticket_session(ticket_id: str):
                 "session_id": None,
                 "web_url": None,
                 "mode": None,
+                "engine_id": None,
+                "model": None,
                 "exists": False
             }
     except Exception as e:

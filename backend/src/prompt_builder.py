@@ -38,12 +38,12 @@ def build_prompt(
             docs_section += f"{i}. {text}\n"
 
     prompt = f"""
-    调用skill: dev-code-modifier-auto 
-    注意:所有修改内容需要拉取git分支,在分支上修改,禁止直接修改主分支   
-    请帮我修改代码实现以下需求：
-    ## 项目信息
-    - 工程名称：{engine_name}
-    - 工作目录：{work_directory}
+调用skill: dev-code-modifier-auto 
+注意:所有修改内容需要拉取git分支,在分支上修改,禁止直接修改主分支   
+请帮我修改代码实现以下需求：
+## 项目信息
+- 工程名称：{engine_name}
+- 工作目录：{work_directory}
 
 ## 需求描述
 {ticket_content}
@@ -53,8 +53,6 @@ def build_prompt(
 根据需求修改代码，保持代码质量和可读性
 遵循项目的编码规范和架构设计
 确保修改后的代码可以正常运行
-
-请开始修改代码。
 """
     return prompt
 
@@ -88,6 +86,5 @@ def build_simple_prompt(
 需求：
 {requirement}
 
-请根据需求修改代码，遵循项目的编码规范。
 """
     return prompt

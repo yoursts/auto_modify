@@ -5,7 +5,10 @@
   },
   "2c9a116f9dbe6d41019dccf159cf0e59": "ses_2322197d2ffeY2qD7PInBKmyDg",
   "2c9a116f9cc15fee019db7fa2f4062c7": {
-    "session_id": "ses_231f0eac9ffeBiPm1eua8H3btT",
-    "web_url": "http://192.168.1.36:8880/RDpcdGVtcFxpbWFlYV93b3Jrc3BhY2U/session/ses_231f0eac9ffeBiPm1eua8H3btT"
+    "session_id": "ses_22d0474d1ffehSFiy6yD2kiww5",
+    "web_url": "http://127.0.0.1:8880/RDpcd29ya3NwYWNlX2VjbGlwc2VcaXBnc190ZW1wX2dpdA/session/ses_22d0474d1ffehSFiy6yD2kiww5",
+    "mode": "local",
+    "engine_id": "ipgs",
+    "model": "wisoft/GLM-4.7"
   }
 }
